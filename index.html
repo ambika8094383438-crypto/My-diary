@@ -3138,30 +3138,27 @@ window.MD_JOURNAL_KB_DATA = [
   }
 
   function findMediaMatch(post, uKey) {
-    if (post && post.id && mediaVaultCache['pid_' + post.id]) return mediaVaultCache['pid_' + post.id];
-    var sig = post ? makeEntrySig(uKey, post.date, post.title) : '';
-    if (sig && mediaVaultCache[sig]) return mediaVaultCache[sig];
-    var titleTxt = String((post && post.title) || '').trim().toLowerCase();
-    var match = null;
+    if (!post) return null;
+    if (post.id && mediaVaultCache['pid_' + post.id]) {
+      return mediaVaultCache['pid_' + post.id];
+    }
+    var matchById = null;
     Object.keys(mediaVaultCache).forEach(function(k) {
-      if (match) return;
+      if (matchById) return;
       var item = mediaVaultCache[k];
-      if (!item || item.userKey !== uKey) return;
-      if (post && post.id && item.postId === post.id) { match = item; return; }
-      if (String(item.title || '').trim().toLowerCase() === titleTxt && (!post || !post.date || item.date === post.date)) {
-        match = item;
+      if (item && item.userKey === uKey && post.id && item.postId && item.postId === post.id) {
+        matchById = item;
       }
     });
-    if (!match) {
-      Object.keys(mediaVaultCache).forEach(function(k) {
-        if (match) return;
-        var item = mediaVaultCache[k];
-        if (item && item.userKey === uKey && String(item.title || '').trim().toLowerCase() === titleTxt) {
-          match = item;
-        }
-      });
+    if (matchById) return matchById;
+
+    // Legacy fallback ONLY for older media records that have no postId
+    var sig = makeEntrySig(uKey, post.date, post.title);
+    var legacy = sig ? mediaVaultCache[sig] : null;
+    if (legacy && !legacy.postId && legacy.userKey === uKey && legacy.date === post.date) {
+      return legacy;
     }
-    return match;
+    return null;
   }
 
   window.mdhRenderMediaForPost = async function(post) {
