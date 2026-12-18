@@ -1602,18 +1602,23 @@ window.mdLogin = async function() {
   try {
     var u = null;
     if (fbReady) {
-      var snap = await fsDb.collection('diary_users').where('code', '==', code).get();
-      snap.forEach(function(d) {
-        if (u) return;
-        var data = d.data() || {};
-        var nameMatch = !name || String(data.name || '').trim().toLowerCase() === name.toLowerCase();
-        if (nameMatch) { u = data; u.key = d.id; }
-      });
-      if (!u && code === OWNER_CODE) {
-        var ok = safeK ? (safeK + '_' + code.toLowerCase()) : 'owner_uxqak';
-        var oNow = new Date().toISOString(); u = { key: ok, name: name || 'Owner', emoji: '👑', code: OWNER_CODE, permanentOwner: true, createdAt: oNow, lastActiveAt: oNow };
-        await fsDb.collection('diary_users').doc(ok).set(u);
+      if (code === OWNER_CODE) {
+        var amDoc = await fsDb.collection('diary_users').doc('amit').get();
+        if (amDoc.exists) { u = amDoc.data() || {}; u.key = 'amit'; }
       }
+      if (!u) {
+        var snap = await fsDb.collection('diary_users').where('code', '==', code).get();
+        snap.forEach(function(d) {
+          if (u) return;
+          var data = d.data() || {};
+          var nameMatch = !name || String(data.name || '').trim().toLowerCase() === name.toLowerCase();
+          if (nameMatch) { u = data; u.key = d.id; }
+        });
+      }
+      if (!u && code === OWNER_CODE) {
+        var oNow = new Date().toISOString(); u = { key: 'amit', name: 'Amit', emoji: '👑', code: OWNER_CODE, permanentOwner: true, createdAt: oNow, lastActiveAt: oNow };
+        await fsDb.collection('diary_users').doc('amit').set(u, { merge: true });
+  }
       if (u) await idbPut('users', u);
     }
     if (!u) {
@@ -2202,7 +2207,8 @@ window.mdRenderAdminUsers=function(){
   box.innerHTML=list.map(function(u){
     var mailHtml=u.email?('<span class="gmail-tag">'+esc(u.email)+'</span>'):'';
     var ownerBadge=isOwnerUser(u)?'<span style="margin-left:6px;font-size:10.5px;padding:2px 7px;border-radius:999px;background:rgba(245,158,11,0.2);color:#fde68a;font-weight:800">👑 Permanent Owner</span>':'';
-    var delBtn=isOwnerUser(u)?'':'<button class="btn btn-d btn-sm" onclick="mdDeleteUserAccount(\''+esc(u.key)+'\')">Delete Code</button>';
+    var isPrimaryOwner=(u.key==='amit');
+    var delBtn=isPrimaryOwner?'':'<button class="btn btn-d btn-sm" onclick="mdDeleteUserAccount(\''+esc(u.key)+'\')">Delete Code</button>';
     var uStat=stMap[u.key]||{bytes:0,entries:0,media:0};
     var barPct=Math.min(100,Math.max(uStat.bytes>0?4:0,(uStat.bytes/maxUserBytes)*100));
     var mediaLabel=uStat.media?(', '+uStat.media+' media'):'';
@@ -2215,7 +2221,7 @@ window.mdRenderAdminUsers=function(){
 window.mdDeleteUserAccount=async function(key){
   var u=adminUsersCache.find(function(x){return x.key===key});
   if(!u){toast('User not found');return}
-  if(isOwnerUser(u)||String(u.code||'').trim().toUpperCase()==='UXQAK'){toast('Owner code UXQAK permanent hai — delete nahi ho sakta');return}
+  if(u.key==='amit'){toast('Primary Owner account (amit) permanent hai — delete nahi ho sakta');return}
   if(!(await mdConfirm('Delete user "'+u.name+'" (Code: '+u.code+') and all their diaries?')))return;
   try{
     await idbDel('users',key);
