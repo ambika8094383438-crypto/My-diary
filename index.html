@@ -1072,6 +1072,47 @@ var BUILTIN_EXTRA_DBS=[
 ];
 var ADMIN_PASS=String.fromCharCode(84,117,72,105,84,111,72,97,109,105,116,106,105);
 var OWNER_CODE=String.fromCharCode(85,88,81,65,75);
+var ENC_PREFIX='ENC:v1:';
+var __ownerPinRam='';
+function mdIsEncrypted(s){return typeof s==='string'&&s.indexOf(ENC_PREFIX)===0}
+async function mdDeriveKey(pin,saltBytes){
+  var enc=new TextEncoder();
+  var baseKey=await crypto.subtle.importKey('raw',enc.encode(String(pin)),{name:'PBKDF2'},false,['deriveKey']);
+  return crypto.subtle.deriveKey({name:'PBKDF2',salt:saltBytes,iterations:100000,hash:'SHA-256'},baseKey,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+}
+function mdBytesToB64(buf){
+  var b=new Uint8Array(buf),s='';
+  for(var i=0;i<b.length;i++)s+=String.fromCharCode(b[i]);
+  return btoa(s);
+}
+function mdB64ToBytes(b64){
+  var s=atob(b64),b=new Uint8Array(s.length);
+  for(var i=0;i<s.length;i++)b[i]=s.charCodeAt(i);
+  return b;
+}
+async function mdGetOwnerPin(msg){
+  if(__ownerPinRam)return __ownerPinRam;
+  var p=await mdPrompt(msg||'Enter your Secret Owner PIN:','6-digit PIN');
+  if(!p||!String(p).trim())return '';
+  __ownerPinRam=String(p).trim();
+  return __ownerPinRam;
+}
+async function mdEncryptText(plain,pin){
+  var iv=crypto.getRandomValues(new Uint8Array(12));
+  var salt=crypto.getRandomValues(new Uint8Array(16));
+  var key=await mdDeriveKey(pin,salt);
+  var cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv:iv},key,new TextEncoder().encode(String(plain||'')));
+  return ENC_PREFIX+mdBytesToB64(salt)+':'+mdBytesToB64(iv)+':'+mdBytesToB64(cipher);
+}
+async function mdDecryptText(encStr,pin){
+  if(!mdIsEncrypted(encStr))return String(encStr||'');
+  var parts=encStr.slice(ENC_PREFIX.length).split(':');
+  if(parts.length!==3)throw new Error('Bad encrypted format');
+  var salt=mdB64ToBytes(parts[0]),iv=mdB64ToBytes(parts[1]),data=mdB64ToBytes(parts[2]);
+  var key=await mdDeriveKey(pin,salt);
+  var plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:iv},key,data);
+  return new TextDecoder().decode(plain);
+    }
 var MAX_DAILY_PHOTOS=2;
 var THEMES=[{id:'default',name:'Obsidian',dot:'#6366f1',prem:false},{id:'aurora',name:'Cosmic Aurora',dot:'#38bdf8',prem:true},{id:'gold',name:'Royal Gold',dot:'#f59e0b',prem:true},{id:'cyber',name:'Cyber Slate',dot:'#22d3ee',prem:true},{id:'sakura',name:'Sakura Night',dot:'#f472b6',prem:true},{id:'emerald',name:'Emerald Zen',dot:'#10b981',prem:true},{id:'velvet',name:'Midnight Velvet',dot:'#a855f7',prem:true}];
 var PROMPTS=["Aaj ka sabse memorable pal kaunsa tha aur kyun?","Aaj aapne apne baare mein kya nayi cheez realise ki?","Agar aaj ke din ko 1 movie title dena ho, toh kya doge?","Aaj kis insaan ya baat ne aapke chehre par smile laayi?","Kal ke liye aapka #1 goal kya hai?","Aaj kis cheez par aapko sabse zyada proud feel hua?","Koi aisi baat jo aap sirf apni diary se kehna chahte ho..."];
@@ -1705,7 +1746,13 @@ window.mdSave=async function(){
   var limit=caps.photoLimit===0?99:caps.photoLimit;
   var dayPhotos=0;userPosts.forEach(function(p){if(p.date===date&&p.id!==editingId)dayPhotos+=(p.photos?p.photos.length:0)});
   if(dayPhotos+pendingMedia.length>limit){toast('Daily photo limit is '+limit+' photos');return}
-  var data={userKey:cur.key,userName:cur.name,date:date,title:title,text:text,mood:mood||'Good',photos:pendingMedia.slice(),pinned:!!entryFlags.pinned,locked:!!entryFlags.locked,updatedAt:new Date().toISOString()};
+  var saveText=text;
+  if(isOwnerUser(cur)){
+    var pin=await mdGetOwnerPin('Set / Enter Secret PIN to encrypt this diary:');
+    if(!pin){toast('PIN required to save Owner diary');return}
+    try{saveText=await mdEncryptText(text,pin)}catch(encErr){toast('Encrypt error: '+encErr.message);return}
+  }
+  var data={userKey:cur.key,userName:cur.name,date:date,title:title,text:saveText,mood:mood||'Good',photos:pendingMedia.slice(),pinned:!!entryFlags.pinned,locked:!!entryFlags.locked,updatedAt:new Date().toISOString()};
   var btn=document.getElementById('saveBtn');btn.disabled=true;btn.textContent='Saving...';
   try{
     if(editingId){
@@ -1780,7 +1827,7 @@ window.mdRender=function(){
       +(p.pinned?'<span class="bp-tag" style="background:rgba(245,158,11,0.22);color:#fde68a;border-color:rgba(245,158,11,0.45)">📌 Pinned</span>':'')
       +(p.locked?'<span class="bp-tag" style="background:rgba(236,72,153,0.2);color:#fbcfe8">🔒 Private</span>':'')
       +'<span class="bp-tag" style="background:rgba(16,185,129,0.16);color:#a7f3d0">⏱ '+mins+' min read</span>';
-    var preview=(p.text||'').slice(0,180);
+    var preview=mdIsEncrypted(p.text)?'🔒 Encrypted diary — tap and enter Owner PIN to read.':(p.text||'').slice(0,180);
     d.innerHTML=coverHtml
       +'<div class="bp-body">'
         +'<div class="bp-tags">'+tagsHtml+'</div>'
@@ -1793,9 +1840,9 @@ window.mdRender=function(){
   });
 };
 
-window.mdOpenView=function(id){var p=userPosts.find(function(x){return x.id===id});if(!p)return;viewingId=id;mdStopSpeech();document.getElementById('vTitle').textContent=p.title;document.getElementById('vDate').textContent=fmt(p.date)+' • '+(p.mood||'');document.getElementById('vBadges').innerHTML=(p.pinned?'<span class="pill">Pinned</span>':'')+(p.locked?'<span class="pill">Private</span>':'');document.getElementById('vText').textContent=p.text;document.getElementById('vMedia').innerHTML=(p.photos||[]).map(function(u){return '<img src="'+u+'">'}).join('');document.getElementById('viewModal').classList.add('open');if(typeof window.mdhRenderMediaForPost==='function'){window.mdhRenderMediaForPost(p)}};
+window.mdOpenView=async function(id){var p=userPosts.find(function(x){return x.id===id});if(!p)return;var viewText=p.text||'';if(mdIsEncrypted(viewText)){var pin=await mdGetOwnerPin('Enter Owner Secret PIN to read:');if(!pin){toast('PIN required');return}try{viewText=await mdDecryptText(viewText,pin)}catch(e){__ownerPinRam='';toast('Wrong PIN — cannot decrypt diary');return}}viewingId=id;mdStopSpeech();document.getElementById('vTitle').textContent=p.title;document.getElementById('vDate').textContent=fmt(p.date)+' • '+(p.mood||'');document.getElementById('vBadges').innerHTML=(p.pinned?'<span class="pill">Pinned</span>':'')+(p.locked?'<span class="pill">Private</span>':'')+(mdIsEncrypted(p.text)?'<span class="pill">Encrypted</span>':'');document.getElementById('vText').textContent=viewText;document.getElementById('vMedia').innerHTML=(p.photos||[]).map(function(u){return '<img src="'+u+'">'}).join('');document.getElementById('viewModal').classList.add('open');if(typeof window.mdhRenderMediaForPost==='function'){window.mdhRenderMediaForPost(p)}};
 window.mdCloseModal=function(){mdStopSpeech();if(typeof window.mdhCleanupViewMedia==='function'){window.mdhCleanupViewMedia()}document.getElementById('viewModal').classList.remove('open')};
-window.mdEditFromModal=function(){var p=userPosts.find(function(x){return x.id===viewingId});if(!p)return;mdCloseModal();editingId=p.id;document.getElementById('diaryDate').value=p.date;document.getElementById('diaryTitle').value=p.title;document.getElementById('diaryText').value=p.text;mood=p.mood||'';entryFlags={pinned:!!p.pinned,locked:!!p.locked};document.getElementById('pinEntryBtn').textContent='Pin: '+(entryFlags.pinned?'On':'Off');document.getElementById('lockEntryBtn').textContent='Private Blur: '+(entryFlags.locked?'On':'Off');pendingMedia=(p.photos||[]).slice();renderMediaPreview();mdUpdateWordCount();document.getElementById('todayTitle').textContent='Editing Entry';window.scrollTo({top:0,behavior:'smooth'})};
+window.mdEditFromModal=async function(){var p=userPosts.find(function(x){return x.id===viewingId});if(!p)return;var editTxt=p.text||'';if(mdIsEncrypted(editTxt)){var pin=await mdGetOwnerPin('Enter Owner Secret PIN to edit:');if(!pin){toast('PIN required');return}try{editTxt=await mdDecryptText(editTxt,pin)}catch(e){__ownerPinRam='';toast('Wrong PIN');return}}mdCloseModal();editingId=p.id;document.getElementById('diaryDate').value=p.date;document.getElementById('diaryTitle').value=p.title;document.getElementById('diaryText').value=editTxt;mood=p.mood||'';entryFlags={pinned:!!p.pinned,locked:!!p.locked};document.getElementById('pinEntryBtn').textContent='Pin: '+(entryFlags.pinned?'On':'Off');document.getElementById('lockEntryBtn').textContent='Private Blur: '+(entryFlags.locked?'On':'Off');pendingMedia=(p.photos||[]).slice();renderMediaPreview();mdUpdateWordCount();document.getElementById('todayTitle').textContent='Editing Entry';window.scrollTo({top:0,behavior:'smooth'})};
 window.mdDeleteFromModal=async function(){if(!(await mdConfirm('Delete this diary?')))return;var id=viewingId;var target=userPosts.find(function(p){return p.id===id});mdCloseModal();await idbDel('posts',id);for(var i=0;i<dbList.length;i++){try{await dbList[i].db.collection('diary_posts').doc(id).delete()}catch(e){}}if(awReady&&target&&target.awDocId){try{await window.deleteFromAppwrite(target.awDocId)}catch(e){}}if(typeof window.mdhDeleteMediaForPost==='function'&&target){try{await window.mdhDeleteMediaForPost(target)}catch(e){}}userPosts=userPosts.filter(function(p){return p.id!==id});updateStats();mdRender();toast('Deleted')};
 window.mdThrowback=function(){if(!userPosts.length){toast('No entries yet');return}var p=userPosts[Math.floor(Math.random()*userPosts.length)];mdOpenView(p.id)};
 window.mdExport=function(){var blob=new Blob([JSON.stringify({user:cur,posts:userPosts},null,2)],{type:'application/json'});var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='my-diary-backup-'+cur.key+'.json';a.click();toast('Backup downloaded')};
