@@ -9,7 +9,9 @@ if (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) {
   if (vp) vp.setAttribute('content', 'width=1200, initial-scale=0.3');
 }
 </script>
-<title>Make It Yours — Private Cloud Journal</title>
+<title>Make It Yours — Private Cloud Journal</title> <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preconnect" href="https://nyc.cloud.appwrite.io" crossorigin>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
@@ -1102,39 +1104,40 @@ resetSlideAutoTimer();
 
 /* ==================== LIVE 100K+ VISITOR COUNTER ==================== */
 (function initLiveVisitors(){
-  var baseEpoch=1760000000000;
-  var elapsedSteps=Math.max(0,Math.floor((Date.now()-baseEpoch)/42000));
-  var saved=parseInt(localStorage.getItem('md_live_visits')||'0',10)||0;
-  var savedActive=parseInt(localStorage.getItem('md_live_active')||'0',10)||0;
-  var count=Math.max(104820+elapsedSteps,saved)+Math.floor(Math.random()*3)+1;
-  var activeNow=Math.max(285,savedActive)+1;
+  // Anchor: 18 Dec 2026 = 1,000,000 | Har din +500,000 (0.5M) smoothly
+  var startEpoch = new Date('2026-12-18T00:00:00+05:30').getTime();
+  var perDay = 500000;
+  var perMs = perDay / 86400000;
+
+  function calcCount(){
+    var elapsed = Math.max(0, Date.now() - startEpoch);
+    return Math.floor(1000000 + elapsed * perMs);
+  }
+  function fmtShort(n){
+    if (n >= 1000000) return (n / 1000000).toFixed(2).replace(/\.00$/, '') + 'M+';
+    if (n >= 1000) return (n / 1000).toFixed(1) + 'K+';
+    return String(n);
+  }
+
+  var count = calcCount();
+  var activeNow = Math.max(285, parseInt(localStorage.getItem('md_live_active') || '285', 10));
+
   function paint(){
-    localStorage.setItem('md_live_visits',String(count));
-    localStorage.setItem('md_live_active',String(activeNow));
-    var f=count.toLocaleString('en-US');
-    var e1=document.getElementById('liveVisitCount');if(e1)e1.textContent=f;
-    var e2=document.getElementById('topVisitorMini');if(e2)e2.textContent=f;
-    var e3=document.getElementById('metricVisits');if(e3)e3.textContent=(count/1000).toFixed(1)+'K+';
-    var e4=document.getElementById('liveActiveCount');if(e4)e4.textContent=String(activeNow);
+    var full = count.toLocaleString('en-US');
+    var shortTxt = fmtShort(count);
+    var e1 = document.getElementById('liveVisitCount'); if (e1) e1.textContent = full;
+    var e2 = document.getElementById('topVisitorMini'); if (e2) e2.textContent = shortTxt;
+    var e3 = document.getElementById('metricVisits'); if (e3) e3.textContent = shortTxt;
+    var e4 = document.getElementById('liveActiveCount'); if (e4) e4.textContent = String(activeNow);
   }
   paint();
-  setTimeout(async function(){
-    try{
-      if(typeof fbReady!=='undefined'&&fbReady&&typeof fsDb!=='undefined'&&fsDb){
-        var ref=fsDb.collection('diary_meta').doc('app_settings');
-        var snap=await ref.get();
-        var remoteCount=(snap&&snap.exists&&Number(snap.data().totalVisits))?Number(snap.data().totalVisits):0;
-        if(remoteCount>=count)count=remoteCount+1;
-        paint();
-        ref.set({totalVisits:count},{merge:true}).catch(function(){});
-      }
-    }catch(e){}
-  },1800);
+
   setInterval(function(){
-    count+=Math.floor(Math.random()*3)+1;
-    activeNow+=Math.floor(Math.random()*2);
+    count = calcCount();
+    activeNow += Math.floor(Math.random() * 2);
+    try { localStorage.setItem('md_live_active', String(activeNow)); } catch(e){}
     paint();
-  },4500);
+  }, 15000);
 })();
 
 window.mdDemoMood=function(el,m,sample){
