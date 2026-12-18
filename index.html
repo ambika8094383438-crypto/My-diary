@@ -1399,7 +1399,7 @@ function speakText(text,onDone){if(!window.speechSynthesis||typeof SpeechSynthes
 window.mdToggleReadAloud=function(){if(isSpeaking){mdStopSpeech();toast('Reading stopped');return}var p=userPosts.find(function(x){return x.id===viewingId});if(!p)return;var full=(p.title?p.title+'. ':'')+(p.text||'');var btn=document.getElementById('vReadBtn');if(speakText(full,function(){if(btn)btn.textContent='Read Aloud'})){if(btn)btn.textContent='Stop Reading';toast('Reading entry aloud...')}};
 
 /* ==================== AUTH: MULTI-CODE CREATE, LOGIN & GOOGLE SIGN-IN ==================== */
-window.mdSwitch=function(t){document.getElementById('tabNew').classList.toggle('active',t==='new');document.getElementById('tabLogin').classList.toggle('active',t==='login');document.getElementById('newBox').classList.toggle('hidden',t!=='new');document.getElementById('loginBox').classList.toggle('hidden',t!=='login')};
+window.mdSwitch=function(t){document.getElementById('tabNew').classList.toggle('active',t==='new');document.getElementById('tabLogin').classList.toggle('active',t==='login');document.getElementById('newBox').classList.toggle('hidden',t!=='new');document.getElementById('loginBox').classList.toggle('hidden',t!=='login');var tc=document.getElementById('termsConsentWrap');if(tc)tc.style.display=(t==='login')?'none':'flex';};
 
 window.mdCreate = async function() {
   var name = document.getElementById('newName').value.trim();
@@ -3399,9 +3399,11 @@ window.MD_JOURNAL_KB_DATA = [
     var orig = window[fnName];
     if (typeof orig !== 'function') return;
     window[fnName] = async function(){
-      if (!requireTermsAccepted()) return;
+      var isLoginTab = document.getElementById('tabLogin') && document.getElementById('tabLogin').classList.contains('active');
+      var skipTerms = (fnName === 'mdLogin') || (fnName === 'mdGoogleLogin' && isLoginTab);
+      if (!skipTerms && !requireTermsAccepted()) return;
       var res = await orig.apply(this, arguments);
-      if (_cur()) await recordTermsConsent(_cur());
+      if (!skipTerms && _cur()) await recordTermsConsent(_cur());
       return res;
     };
   });
