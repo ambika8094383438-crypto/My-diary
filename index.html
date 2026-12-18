@@ -1764,22 +1764,29 @@ window.mdSave=async function(){
       toast('Entry updated');
     }else{
       data.createdAt=new Date().toISOString();data.id='post_'+Date.now()+'_'+Math.floor(Math.random()*9999);
-      var awSaved=false;
-      if(awReady){try{var awRes=await window.saveToAppwrite(data);if(awRes&&awRes.$id){data.awDocId=awRes.$id;awSaved=true}}catch(e){}}
-      await idbPut('posts',data);var order=getBalancedDbOrder(undefined,data.date);var saved=false;
-      for(var oi=0;oi<order.length;oi++){try{await dbList[order[oi]].db.collection('diary_posts').doc(data.id).set(data);saved=true;break}catch(e){}}
-      toast((saved||awSaved)?(saved&&awSaved?'Saved to Cloud + Appwrite':'Saved to Cloud'):'Saved locally');
-    }
-    touchUserActivity(cur);
-    if(typeof window.mdhSavePendingMedia==='function'){
-      try{await window.mdhSavePendingMedia(data.id,cur.key,data.date,data.title)}catch(e){}
-    }
-    mdClear();await loadPosts();checkToday();
-    var admMod=document.getElementById('adminModal');
-    if(admMod&&admMod.classList.contains('open')){mdRefreshAdmin(true).catch(function(){})}
-  }catch(e){toast('Save error: '+e.message)}
-  btn.disabled=false;btn.textContent='Save Entry';
-};
+      var dayNum=Math.floor((Date.parse((data.date||today())+'T12:00:00Z')||Date.now())/86400000);
+      var useAppwriteFirst=awReady&&(dayNum%2===0); // Alternate days: Appwrite & Firebase
+      var awSaved=false,saved=false;
+      if(useAppwriteFirst){
+        try{
+          var awRes=await window.saveToAppwrite(data);
+          if(awRes&&awRes.$id){data.awDocId=awRes.$id;data.source='appwrite';awSaved=true}
+        }catch(e){}
+      }
+      if(!awSaved){
+        var order=getBalancedDbOrder(undefined,data.date);
+        for(var oi=0;oi<order.length;oi++){
+          try{await dbList[order[oi]].db.collection('diary_posts').doc(data.id).set(data);saved=true;break}catch(e){}
+        }
+      }
+      if(!awSaved&&!saved&&awReady&&!useAppwriteFirst){
+        try{
+          var awFb=await window.saveToAppwrite(data);
+          if(awFb&&awFb.$id){data.awDocId=awFb.$id;data.source='appwrite';awSaved=true}
+        }catch(e){}
+      }
+      await idbPut('posts',data);
+      toast(awSaved?'Saved to Appwrite':(saved?'Saved to Firebase':'Saved locally'));
 
 window.mdRender=function(){
   var q=(document.getElementById('searchInput').value||'').toLowerCase();
